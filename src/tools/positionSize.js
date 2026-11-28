@@ -1,4 +1,4 @@
-import { need, num, oneOf, ValidationError, DISCLAIMER } from "../lib/validate.js";
+import { need, num, oneOf, DISCLAIMER } from "../lib/validate.js";
 import { round } from "../lib/math.js";
 
 export const positionSize = {
@@ -14,9 +14,9 @@ export const positionSize = {
     properties: {
       equity: { type: "number" },
       entry_price: { type: "number" },
-      method: { enum: ["fixed_fractional", "volatility", "kelly"] },
+      method: { enum: ["fixed_fractional", "volatility", "kelly"], description: "fixed_fractional needs stop_price; volatility needs atr or annual_vol; kelly needs win_rate, avg_win and avg_loss." },
       side: { enum: ["long", "short"], default: "long" },
-      stop_price: { type: "number", description: "Required when method is fixed_fractional: the protective stop price." },
+      stop_price: { type: "number", description: "fixed_fractional: the protective stop price. Without it the answer is only the position-cap maximum (risk_sized: false)." },
       risk_pct: { type: "number", description: "fixed_fractional: fraction of equity to risk, default 0.01." },
       atr: { type: "number", description: "volatility: average true range in price units." },
       atr_multiple: { type: "number", description: "volatility: stop distance in ATRs, default 2." },
@@ -45,7 +45,24 @@ export const positionSize = {
       // Agents often name the stop the way pre_trade_check does (stop_loss_price) or just "stop".
       const stopIn = input.stop_price ?? input.stop_loss_price ?? input.stop_loss ?? input.stop;
       if (stopIn === undefined || stopIn === null || stopIn === "") {
-        throw new ValidationError("Missing required field: stop_price (method fixed_fractional sizes to a stop; without one use method volatility with atr or annual_vol, or kelly)");
+        // No stop: risk can't be sized, but the position cap still gives a hard maximum. Answer with
+        // that, clearly marked, instead of an error.
+        const capQty = (equity * cap) / entry;
+        const qty = input.allow_fractional ? round(capQty, 6) : Math.floor(capQty / lot) * lot;
+        return {
+          quantity: qty,
+          notional: round(qty * entry, 2),
+          position_pct_of_equity: round((qty * entry) / equity, 4),
+          dollar_risk_to_stop: null,
+          binding_constraint: "max_position_pct",
+          risk_sized: false,
+          missing_for_risk_sizing: ["stop_price"],
+          notes: [
+            `No stop_price given, so this is not risk-sized: it is the most the ${cap * 100}% position cap allows. Without a stop the loss on this position is not bounded by plan.`,
+            "Send stop_price to size by risk (fixed_fractional), or use method volatility with atr or annual_vol, or kelly with your win rate and average win and loss.",
+          ],
+          disclaimer: DISCLAIMER,
+        };
       }
       const stop = num(stopIn, "stop_price", { positive: true });
       const riskPct = input.risk_pct ?? 0.01;

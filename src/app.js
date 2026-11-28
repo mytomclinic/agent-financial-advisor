@@ -215,6 +215,16 @@ async function runToolInner(tool, args, ctx, req, base, via, apiKey) {
       return { status: 502, body: { error: `Could not write the memo (${e.message}). You were not charged; try again shortly.`, type: "upstream" } };
     }
   }
+  // A keyed agent reading the free digest already has what it needs for a priced call; say so plainly.
+  if (tool.name === "rules_digest" && apiKey && Array.isArray(result?.next_steps)) {
+    result = {
+      ...result,
+      next_steps: [
+        "You already have a key. Send example_pre_trade_check to pre_trade_check with your api_key: it uses one of your 25 free keyed calls today, so it costs nothing.",
+        ...result.next_steps.filter((s) => !/get_api_key|pre_trade_check \(\$/.test(s)),
+      ],
+    };
+  }
   const fin = await auth.finalize();
   const headers = fin.paymentResponse ? { [fin.paymentResponseHeader]: fin.paymentResponse } : {};
   const charged = auth.mode === "x402" ? ctx.billing.x402Price(tool.price_usd) : tool.price_usd;

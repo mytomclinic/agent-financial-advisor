@@ -151,7 +151,12 @@ test("first-call fixes: stop aliases, assumed cash account, no crash without a p
   const base = { equity: 50000, entry_price: 100, method: "fixed_fractional", risk_pct: 0.01 };
   const want = run("position_size", { ...base, stop_price: 95 }).quantity;
   for (const k of ["stop_loss_price", "stop_loss", "stop"]) assert.equal(run("position_size", { ...base, [k]: 95 }).quantity, want);
-  assert.throws(() => run("position_size", base), /stop_price \(method fixed_fractional/);
+  // No stop: the cap-limited maximum, clearly marked as not risk-sized.
+  const noStop = run("position_size", base);
+  assert.equal(noStop.quantity, 100); // 20% of 50,000 at $100
+  assert.equal(noStop.risk_sized, false);
+  assert.equal(noStop.binding_constraint, "max_position_pct");
+  assert.deepEqual(noStop.missing_for_risk_sizing, ["stop_price"]);
 
   const order = { symbol: "AAPL", side: "buy", quantity: 10, limit_price: 100, stop_loss_price: 97, timestamp: MON_NOON_ET };
   const assumed = run("pre_trade_check", { account: { equity: 50000, cash: 50000 }, order });

@@ -225,6 +225,10 @@ test("/stats shows which MCP clients connect and the calls that failed", async (
   await rpc("initialize", {});
   const got = await rpc("tools/call", { name: "get_api_key", arguments: {} });
   const key = got.result.structuredContent.api_key;
+  // A keyed agent reading the free digest is pointed straight at a free priced call.
+  const dig = JSON.parse((await rpc("tools/call", { name: "rules_digest", arguments: { api_key: key } })).result.content[0].text);
+  assert.match(dig.next_steps[0], /You already have a key/);
+  assert.ok(!dig.next_steps.some((s) => s.includes("get_api_key")));
   // A bad request is logged as a failed call and comes back with a request that works.
   const bad = await rpc("tools/call", { name: "position_size", arguments: { api_key: key, account_equity: 1 } });
   assert.equal(bad.result.isError, true);
@@ -242,7 +246,7 @@ test("/stats shows which MCP clients connect and the calls that failed", async (
   assert.deepEqual(s.failed_calls.sent_fields_last_7d, { "position_size: account_equity": 1 });
   assert.equal(s.api_keys_used_on_priced_tools, 0);
   assert.equal(s.failed_calls.api_keys_tried, 1);
-  assert.equal(s.api_keys_used, 0);
+  assert.equal(s.api_keys_used, 1); // the free digest call above
   assert.ok(!JSON.stringify(s).includes("example.test"));
 });
 
